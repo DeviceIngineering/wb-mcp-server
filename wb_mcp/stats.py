@@ -56,6 +56,19 @@ async def close_db():
         _db = None
 
 
+def is_enabled() -> bool:
+    """Собирается ли статистика: init_db прошёл и база доступна."""
+    return _db is not None
+
+
+async def count_calls(exclude: str = "") -> int:
+    """Сколько вызовов записано, не считая инструмент exclude."""
+    if not _db:
+        return 0
+    cur = await _db.execute("SELECT COUNT(*) AS cnt FROM tool_calls WHERE tool_name != ?", (exclude,))
+    return (await cur.fetchone())["cnt"]
+
+
 async def record_call(
     tool_name: str, duration_ms: float, success: bool,
     error_text: str | None, shop_id: str = ""
