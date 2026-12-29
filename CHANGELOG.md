@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 Русская версия истории изменений живёт в README.ru.md и в заметках проекта.
 
+## [Unreleased]
+
+### Fixed
+- In stdio mode call statistics were never collected: `init_db` and `set_stats_callback`
+  ran only in the web app's lifespan. `stats.db` was not created and `wb_degradations`
+  always answered «no degradations», even when every call failed. The stdio entry point
+  now starts the statistics itself; if `DATA_DIR` is not writable, the server keeps
+  working without them.
+- `wb_degradations` answers `no_data` instead of `ok` when there is nothing to judge by:
+  statistics are off or no calls have been recorded yet.
+
 ## [2.6.1] — 2026-09-05
 
 ### Fixed

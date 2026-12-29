@@ -993,9 +993,18 @@ async def _h_list_shops(a: dict) -> Any:
 
 async def _h_degradations(a: dict) -> Any:
     from wb_mcp import stats
+    if not stats.is_enabled():
+        return {"status": "no_data",
+                "message": f"Статистика вызовов не собирается: не открылась база {DATA_DIR / 'stats.db'}. "
+                           "Судить о деградациях не по чему.",
+                "hint": "Задай в переменных окружения MCP-клиента DATA_DIR — каталог, доступный на запись."}
+    # Сами вызовы wb_degradations о здоровье WB API ничего не говорят.
+    calls = await stats.count_calls(exclude="wb_degradations")
+    if not calls:
+        return {"status": "no_data", "message": "Вызовов ещё не было — судить о деградациях не по чему."}
     degraded = await stats.get_tool_degradations()
     if not degraded:
-        return {"status": "ok", "message": "Деградаций нет — все инструменты работают штатно"}
+        return {"status": "ok", "message": f"Деградаций нет (учтено вызовов: {calls})"}
     return {"status": "degraded", "tools": degraded,
             "hint": "Эти инструменты стабильно падают после периода успешной работы. Запусти wb_diagnostics и проверь wb_api_news — возможно, WB изменил API."}
 
@@ -1682,10 +1691,35 @@ for _tool_with_view in TOOLS:
 
 # ─── Точка входа ──────────────────────────────────────────
 
+async def _init_stats() -> None:
+    """Поднять сбор статистики для stdio-режима (в web-режиме это делает lifespan в app.py).
+
+    DATA_DIR может быть недоступен на запись: по умолчанию это /data, а stdio
+    обычно запускают на машине пользователя. Тогда сервер работает без статистики,
+    а wb_degradations отвечает no_data.
+    """
+    from wb_mcp import stats
+
+    try:
+        await stats.init_db(DATA_DIR)
+    except Exception:
+        # База могла открыться и упасть позже (битый файл, только чтение):
+        # незакрытое соединение держит поток и не даёт процессу завершиться.
+        await stats.close_db()
+        return
+    set_stats_callback(stats.record_call)
+
+
 def main():
     async def _run():
-        async with stdio_server() as (read_stream, write_stream):
-            await app.run(read_stream, write_stream, app.create_initialization_options())
+        from wb_mcp import stats
+
+        await _init_stats()
+        try:
+            async with stdio_server() as (read_stream, write_stream):
+                await app.run(read_stream, write_stream, app.create_initialization_options())
+        finally:
+            await stats.close_db()
 
     asyncio.run(_run())
 
